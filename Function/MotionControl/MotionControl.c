@@ -24,6 +24,9 @@
 #define MOTION_CONTROL_SEQUENCE_MIN_MOVE_MS       1500U
 #define MOTION_CONTROL_SEQUENCE_MAX_MOVE_MS      12000U
 #define MOTION_CONTROL_SEQUENCE_EXTRA_MOVE_MS     1000U
+#define MOTION_CONTROL_FEEDBACK_FRAME_HEAD          0x7AU
+#define MOTION_CONTROL_FEEDBACK_FRAME_TAIL          0x7BU
+#define MOTION_CONTROL_FEEDBACK_FRAME_LEN              9U
 
 static PositionLoop_HandleTypeDef motion_pos_loop;
 static uint8_t motion_motor_started[2] = {0U, 0U};
@@ -40,7 +43,7 @@ static uint8_t motion_sequence_target_index = 0U;
 static uint32_t motion_sequence_arrival_tick = 0U;
 static uint32_t motion_sequence_move_start_tick = 0U;
 static uint32_t motion_sequence_move_timeout_ms = 0U;
-static uint8_t motion_feedback_frame[12];
+static uint8_t motion_feedback_frame[MOTION_CONTROL_FEEDBACK_FRAME_LEN];
 static uint8_t motion_feedback_len = 0;
 static uint8_t motion_feedback_receiving = 0;
 
@@ -126,11 +129,12 @@ static void MotionControl_ParseFeedbackFrame(const uint8_t *frame, uint8_t len)
     uint8_t motor_index;
     int32_t value;
 
-    if ((frame == NULL) || (len < 9U)) {
+    if ((frame == NULL) || (len != MOTION_CONTROL_FEEDBACK_FRAME_LEN)) {
         return;
     }
 
-    if ((frame[0] != 0x7AU) || (frame[8] != 0x7BU)) {
+    if ((frame[0] != MOTION_CONTROL_FEEDBACK_FRAME_HEAD) ||
+        (frame[MOTION_CONTROL_FEEDBACK_FRAME_LEN - 1U] != MOTION_CONTROL_FEEDBACK_FRAME_TAIL)) {
         return;
     }
 
@@ -557,28 +561,23 @@ void MotionControl_DisplayTask(void)
   */
 void MotionControl_PushFeedbackByte(uint8_t byte)
 {
-    if (byte == 0x7AU) {
+    if (motion_feedback_receiving == 0U) {
+        if (byte != MOTION_CONTROL_FEEDBACK_FRAME_HEAD) {
+            return;
+        }
+
         motion_feedback_receiving = 1U;
         motion_feedback_len = 0U;
     }
 
-    if (motion_feedback_receiving == 0U) {
+    motion_feedback_frame[motion_feedback_len++] = byte;
+    if (motion_feedback_len < MOTION_CONTROL_FEEDBACK_FRAME_LEN) {
         return;
     }
 
-    if (motion_feedback_len < sizeof(motion_feedback_frame)) {
-        motion_feedback_frame[motion_feedback_len++] = byte;
-    } else {
-        motion_feedback_receiving = 0U;
-        motion_feedback_len = 0U;
-        return;
-    }
-
-    if (byte == 0x7BU) {
-        MotionControl_ParseFeedbackFrame(motion_feedback_frame, motion_feedback_len);
-        motion_feedback_receiving = 0U;
-        motion_feedback_len = 0U;
-    }
+    MotionControl_ParseFeedbackFrame(motion_feedback_frame, motion_feedback_len);
+    motion_feedback_receiving = 0U;
+    motion_feedback_len = 0U;
 }
 
 /**
