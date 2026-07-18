@@ -110,7 +110,7 @@ int main(void)
   UART1_CommandStart();
   UART3_BridgeStart();
   UART4_FaceStart();
-  UART2_FaceStart();
+  UART2_BridgeStart();
 
   
   if (HAL_TIM_Base_Start_IT(&htim6) != HAL_OK)

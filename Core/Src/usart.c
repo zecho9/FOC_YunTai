@@ -638,6 +638,53 @@ static uint8_t uart1_rx_byte = 0;
 static uint8_t uart2_rx_byte = 0;
 static uint8_t uart4_rx_byte = 0;
 
+#define UART2_TO_UART1_QUEUE_SIZE 512U
+
+static uint8_t uart2_to_uart1_queue[UART2_TO_UART1_QUEUE_SIZE];
+static uint8_t uart2_to_uart1_tx_byte = 0U;
+static volatile uint16_t uart2_to_uart1_head = 0U;
+static volatile uint16_t uart2_to_uart1_tail = 0U;
+static volatile uint8_t uart2_to_uart1_tx_busy = 0U;
+static volatile uint32_t uart2_to_uart1_overflow_count = 0U;
+
+static void UART2_To_UART1_StartTx(void)
+{
+  uint16_t current_tail;
+
+  if ((uart2_to_uart1_tx_busy != 0U) ||
+      (uart2_to_uart1_tail == uart2_to_uart1_head))
+  {
+    return;
+  }
+
+  current_tail = uart2_to_uart1_tail;
+  uart2_to_uart1_tx_byte = uart2_to_uart1_queue[current_tail];
+  uart2_to_uart1_tail = (uint16_t)((current_tail + 1U) % UART2_TO_UART1_QUEUE_SIZE);
+  uart2_to_uart1_tx_busy = 1U;
+
+  if (HAL_UART_Transmit_IT(&huart1, &uart2_to_uart1_tx_byte, 1U) != HAL_OK)
+  {
+    uart2_to_uart1_tail = current_tail;
+    uart2_to_uart1_tx_busy = 0U;
+  }
+}
+
+static void UART2_To_UART1_PushByte(uint8_t byte)
+{
+  uint16_t next_head =
+      (uint16_t)((uart2_to_uart1_head + 1U) % UART2_TO_UART1_QUEUE_SIZE);
+
+  if (next_head == uart2_to_uart1_tail)
+  {
+    uart2_to_uart1_overflow_count++;
+    return;
+  }
+
+  uart2_to_uart1_queue[uart2_to_uart1_head] = byte;
+  uart2_to_uart1_head = next_head;
+  UART2_To_UART1_StartTx();
+}
+
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     if (huart->Instance == USART1)
@@ -647,7 +694,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
     }
     else if (huart->Instance == USART2)
     {
-        FaceControl_PushUsart2Byte(uart2_rx_byte);
+        UART2_To_UART1_PushByte(uart2_rx_byte);
         (void)HAL_UART_Receive_IT(&huart2, &uart2_rx_byte, 1U);
     }
   else if (huart->Instance == USART3)
@@ -662,6 +709,15 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
   {
     FaceControl_PushUart4Byte(uart4_rx_byte);
     (void)HAL_UART_Receive_IT(&huart4, &uart4_rx_byte, 1U);
+  }
+}
+
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
+{
+  if (huart->Instance == USART1)
+  {
+    uart2_to_uart1_tx_busy = 0U;
+    UART2_To_UART1_StartTx();
   }
 }
 
@@ -706,9 +762,18 @@ void UART4_FaceStart(void)
   (void)HAL_UART_Receive_IT(&huart4, &uart4_rx_byte, 1U);
 }
 
-void UART2_FaceStart(void)
+void UART2_BridgeStart(void)
 {
+  uart2_to_uart1_head = 0U;
+  uart2_to_uart1_tail = 0U;
+  uart2_to_uart1_tx_busy = 0U;
+  uart2_to_uart1_overflow_count = 0U;
   (void)HAL_UART_Receive_IT(&huart2, &uart2_rx_byte, 1U);
+}
+
+uint32_t UART2_BridgeGetOverflowCount(void)
+{
+  return uart2_to_uart1_overflow_count;
 }
 
 /**

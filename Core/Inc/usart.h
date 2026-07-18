@@ -54,7 +54,8 @@ void my_printf(UART_HandleTypeDef* huart, char *fmt, ...);
 void UART1_CommandStart(void);
 void UART3_BridgeStart(void);
 void UART4_FaceStart(void);
-void UART2_FaceStart(void);
+void UART2_BridgeStart(void);
+uint32_t UART2_BridgeGetOverflowCount(void);
 HAL_StatusTypeDef UART3_Send_DMA(const uint8_t *data, uint16_t len);
 /* USER CODE END Prototypes */
 
